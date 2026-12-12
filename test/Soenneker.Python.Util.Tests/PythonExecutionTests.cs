@@ -29,6 +29,29 @@ public sealed class PythonExecutionTests
     }
 
     [Test]
+    public async Task SessionRejectsSurplusOutput(CancellationToken cancellationToken)
+    {
+        await using ServiceProvider provider = CreateProvider();
+        var python = provider.GetRequiredService<IPythonUtil>();
+        const string script = "import sys\nfor line in sys.stdin:\n print(line.strip())\n print('surplus')";
+        await using IPythonSession session = await python.StartSession(await Interpreter(python, cancellationToken: cancellationToken), script, cancellationToken);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        await Assert.That(await session.Exchange("first", timeout.Token)).IsEqualTo("first");
+        // Allow the second line to reach the idle session.
+        await Task.Delay(250, timeout.Token);
+        try
+        {
+            await session.Exchange("second", timeout.Token);
+        }
+        catch (InvalidOperationException error) when (error.Message.Contains("Unexpected Python stdout", StringComparison.Ordinal))
+        {
+            return;
+        }
+        throw new InvalidOperationException("A surplus response was accepted.");
+    }
+
+    [Test]
     public async Task ScriptArgumentsRoundTripAndStderrDoesNotPolluteStdout(CancellationToken cancellationToken)
     {
         await using ServiceProvider provider = CreateProvider();

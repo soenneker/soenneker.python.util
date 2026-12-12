@@ -17,7 +17,8 @@ namespace Soenneker.Python.Util;
 
 internal sealed class PythonSession : IPythonSession
 {
-    private readonly Channel<string> _output = Channel.CreateUnbounded<string>();
+    private readonly Channel<string> _output = Channel.CreateBounded<string>(1);
+    private int _expectingResponse;
     private readonly Queue<string> _errors = new();
     private readonly AsyncSemaphore _gate = new(1);
     private readonly CancellationTokenSource _lifetime;
@@ -54,7 +55,7 @@ internal sealed class PythonSession : IPythonSession
             {
                 FileName = interpreter, ArgumentList = ["-u", path], RedirectStandardInput = true, Log = false,
                 EnvironmentVariables = PythonUtil.PythonEnvironmentVariables(),
-                OutputCallback = line => session._output.Writer.TryWrite(line),
+                OutputCallback = session.CaptureOutput,
                 ErrorCallback = session.CaptureError
             }, session._lifetimeToken).ConfigureAwait(false)
                 ?? throw new InvalidOperationException($"Could not start Python interpreter '{interpreter}'.");
@@ -67,6 +68,14 @@ internal sealed class PythonSession : IPythonSession
             await directoryUtil.DeleteIfExists(directory, CancellationToken.None).ConfigureAwait(false);
             throw;
         }
+    }
+
+    private void CaptureOutput(string line)
+    {
+        if (Interlocked.Exchange(ref _expectingResponse, 0) == 1 && _output.Writer.TryWrite(line))
+            return;
+
+        _output.Writer.TryComplete(new InvalidOperationException("Unexpected Python stdout. Write exactly one response per input and send diagnostics to stderr."));
     }
 
     private async Task ObserveExit()
@@ -88,12 +97,17 @@ internal sealed class PythonSession : IPythonSession
         SemaphoreLease lease = await _gate.Acquire(linked.Token).ConfigureAwait(false);
         try
         {
+            Interlocked.Exchange(ref _expectingResponse, 1);
+            if (_output.Reader.Completion.IsCompleted)
+                return await _output.Reader.ReadAsync(linked.Token).ConfigureAwait(false);
+
             await _process.StandardInput.WriteLineAsync(input.AsMemory(), linked.Token).ConfigureAwait(false);
             await _process.StandardInput.FlushAsync(linked.Token).ConfigureAwait(false);
             return await _output.Reader.ReadAsync(linked.Token).ConfigureAwait(false);
         }
         catch (ChannelClosedException error)
         {
+            await DisposeAsync().ConfigureAwait(false);
             throw new InvalidOperationException($"Python session ended before responding. {error.InnerException?.Message}", error.InnerException ?? error);
         }
         catch
