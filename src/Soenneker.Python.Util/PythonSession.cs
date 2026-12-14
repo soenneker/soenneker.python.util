@@ -90,20 +90,21 @@ internal sealed class PythonSession : IPythonSession
     public async ValueTask<string> Exchange(string input, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(input);
-        if (input.Contains('\r') || input.Contains('\n'))
+        if (input.AsSpan().ContainsAny('\r', '\n'))
             throw new ArgumentException("Session input must contain a single line.", nameof(input));
         ObjectDisposedException.ThrowIf(_disposed.Value, this);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetimeToken);
-        SemaphoreLease lease = await _gate.Acquire(linked.Token).ConfigureAwait(false);
+        using var linked = cancellationToken.CanBeCanceled ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetimeToken) : null;
+        CancellationToken operationToken = linked?.Token ?? _lifetimeToken;
+        SemaphoreLease lease = await _gate.Acquire(operationToken).ConfigureAwait(false);
         try
         {
             Interlocked.Exchange(ref _expectingResponse, 1);
             if (_output.Reader.Completion.IsCompleted)
-                return await _output.Reader.ReadAsync(linked.Token).ConfigureAwait(false);
+                return await _output.Reader.ReadAsync(operationToken).ConfigureAwait(false);
 
-            await _process.StandardInput.WriteLineAsync(input.AsMemory(), linked.Token).ConfigureAwait(false);
-            await _process.StandardInput.FlushAsync(linked.Token).ConfigureAwait(false);
-            return await _output.Reader.ReadAsync(linked.Token).ConfigureAwait(false);
+            await _process.StandardInput.WriteLineAsync(input.AsMemory(), operationToken).ConfigureAwait(false);
+            await _process.StandardInput.FlushAsync(operationToken).ConfigureAwait(false);
+            return await _output.Reader.ReadAsync(operationToken).ConfigureAwait(false);
         }
         catch (ChannelClosedException error)
         {
