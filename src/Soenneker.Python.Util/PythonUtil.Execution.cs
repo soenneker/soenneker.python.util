@@ -19,9 +19,9 @@ public sealed partial class PythonUtil
         ArgumentNullException.ThrowIfNull(arguments);
         if (timeout.HasValue && (timeout.Value <= TimeSpan.Zero || timeout.Value.TotalMilliseconds > uint.MaxValue - 1))
             throw new ArgumentOutOfRangeException(nameof(timeout));
-        using var execution = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using CancellationTokenSource? execution = timeout.HasValue ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken) : null;
         if (timeout.HasValue)
-            execution.CancelAfter(timeout.Value);
+            execution!.CancelAfter(timeout.Value);
         var stdout = new ConcurrentQueue<string>();
         var stderr = new ConcurrentQueue<string>();
         using System.Diagnostics.Process? process = await _processUtil.StartDetached(new ProcessStartDto
@@ -29,13 +29,13 @@ public sealed partial class PythonUtil
             FileName = pythonPath, ArgumentList = arguments.ToArray(), Log = false,
             EnvironmentVariables = PythonEnvironmentVariables(),
             OutputCallback = stdout.Enqueue, ErrorCallback = stderr.Enqueue
-        }, execution.Token).ConfigureAwait(false);
+        }, execution?.Token ?? cancellationToken).ConfigureAwait(false);
         if (process is null)
             throw new InvalidOperationException($"Could not start Python interpreter '{pythonPath}'.");
         // Process.Util handles cancellation. Drain its callbacks before disposing the process handle.
         await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        if (execution.IsCancellationRequested)
+        if (execution?.IsCancellationRequested == true)
             throw new TimeoutException($"Python execution exceeded {timeout}.");
         if (process.ExitCode != 0)
             throw new InvalidOperationException($"Python exited with code {process.ExitCode}.{Environment.NewLine}{string.Join(Environment.NewLine, stderr.TakeLast(40))}");
@@ -67,10 +67,13 @@ public sealed partial class PythonUtil
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         cancellationToken.ThrowIfCancellationRequested();
-        string interpreter = Path.Combine(Path.GetFullPath(directory), OperatingSystem.IsWindows() ? "Scripts" : "bin",
+        string fullPath = Path.GetFullPath(directory);
+        string interpreter = Path.Combine(fullPath, OperatingSystem.IsWindows() ? "Scripts" : "bin",
             OperatingSystem.IsWindows() ? "python.exe" : "python");
-        if (!await _fileUtil.Exists(interpreter, cancellationToken).ConfigureAwait(false))
-            await Run(pythonPath, ["-m", "venv", Path.GetFullPath(directory)], timeout, cancellationToken).ConfigureAwait(false);
+        if (await _fileUtil.Exists(interpreter, cancellationToken).ConfigureAwait(false))
+            return interpreter;
+
+        await Run(pythonPath, ["-m", "venv", fullPath], timeout, cancellationToken).ConfigureAwait(false);
         if (!await _fileUtil.Exists(interpreter, cancellationToken).ConfigureAwait(false))
             throw new InvalidOperationException($"Virtual environment creation did not produce '{interpreter}'.");
         return interpreter;
@@ -83,7 +86,7 @@ public sealed partial class PythonUtil
         string[] specifications = packages.ToArray();
         if (specifications.Length == 0 || specifications.Any(p => string.IsNullOrWhiteSpace(p) || p.StartsWith('-') || p.Contains('\0')))
             throw new ArgumentException("Provide package specifications; pip options are not accepted.", nameof(packages));
-        var arguments = new List<string> { "-m", "pip", "install", "--disable-pip-version-check" };
+        var arguments = new List<string>(specifications.Length + (indexUrl is null ? 4 : 6)) { "-m", "pip", "install", "--disable-pip-version-check" };
         if (indexUrl is not null)
         {
             if (!Uri.TryCreate(indexUrl, UriKind.Absolute, out Uri? uri) || uri.Scheme != Uri.UriSchemeHttps)
