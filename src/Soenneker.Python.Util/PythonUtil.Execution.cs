@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -22,13 +21,23 @@ public sealed partial class PythonUtil
         using CancellationTokenSource? execution = timeout.HasValue ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken) : null;
         if (timeout.HasValue)
             execution!.CancelAfter(timeout.Value);
-        var stdout = new ConcurrentQueue<string>();
-        var stderr = new ConcurrentQueue<string>();
+        const int errorLineLimit = 40;
+        var stdout = new List<string>();
+        var stderr = new Queue<string>();
+
+        // Each redirected stream has one reader. WaitForExitAsync drains both before we read the buffers.
+        void CaptureError(string line)
+        {
+            if (stderr.Count == errorLineLimit)
+                stderr.Dequeue();
+            stderr.Enqueue(line);
+        }
+
         using System.Diagnostics.Process? process = await _processUtil.StartDetached(new ProcessStartDto
         {
             FileName = pythonPath, ArgumentList = arguments.ToArray(), Log = false,
             EnvironmentVariables = PythonEnvironmentVariables(),
-            OutputCallback = stdout.Enqueue, ErrorCallback = stderr.Enqueue
+            OutputCallback = stdout.Add, ErrorCallback = CaptureError
         }, execution?.Token ?? cancellationToken).ConfigureAwait(false);
         if (process is null)
             throw new InvalidOperationException($"Could not start Python interpreter '{pythonPath}'.");
@@ -38,7 +47,7 @@ public sealed partial class PythonUtil
         if (execution?.IsCancellationRequested == true)
             throw new TimeoutException($"Python execution exceeded {timeout}.");
         if (process.ExitCode != 0)
-            throw new InvalidOperationException($"Python exited with code {process.ExitCode}.{Environment.NewLine}{string.Join(Environment.NewLine, stderr.TakeLast(40))}");
+            throw new InvalidOperationException($"Python exited with code {process.ExitCode}.{Environment.NewLine}{string.Join(Environment.NewLine, stderr)}");
         return string.Join(Environment.NewLine, stdout);
     }
 

@@ -29,6 +29,29 @@ public sealed class PythonExecutionTests
     }
 
     [Test]
+    public async Task FailureIncludesOnlyLastFortyErrorLines(CancellationToken cancellationToken)
+    {
+        await using ServiceProvider provider = CreateProvider();
+        var python = provider.GetRequiredService<IPythonUtil>();
+        string interpreter = await Interpreter(python, cancellationToken);
+        const string script = "import sys\nfor i in range(100): print(i, file=sys.stderr)\nsys.exit(1)";
+        try
+        {
+            await python.Run(interpreter, ["-c", script], cancellationToken: cancellationToken);
+        }
+        catch (InvalidOperationException exception)
+        {
+            string[] lines = exception.Message.Split(Environment.NewLine);
+            if (lines.Length != 41) throw;
+            for (int i = 1; i <= 40; i++)
+                if (lines[i] != (i + 59).ToString()) throw;
+            return;
+        }
+
+        throw new Exception("Expected a nonzero exit code.");
+    }
+
+    [Test]
     public async Task SessionRejectsSurplusOutput(CancellationToken cancellationToken)
     {
         await using ServiceProvider provider = CreateProvider();
