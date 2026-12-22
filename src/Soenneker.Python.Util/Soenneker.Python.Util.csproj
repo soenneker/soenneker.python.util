@@ -51,7 +51,7 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="Soenneker.Utils.File.Download" Version="11.0.1962" />
+        <PackageReference Include="Soenneker.Utils.File.Download" Version="11.0.1963" />
         <PackageReference Include="Soenneker.Utils.Directory" Version="11.0.1023" />
         <PackageReference Include="Soenneker.Asyncs.Semaphores" Version="11.0.57" />
         <PackageReference Include="Soenneker.Utils.Json" Version="11.0.2876" />
