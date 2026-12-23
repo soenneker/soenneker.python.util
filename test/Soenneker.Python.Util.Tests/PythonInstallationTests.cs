@@ -1,3 +1,6 @@
+using Soenneker.Utils.Path;
+using Microsoft.Extensions.Logging.Abstractions;
+using Soenneker.Utils.Directory.Abstract;
 using System;
 using System.IO;
 using System.Threading;
@@ -10,6 +13,8 @@ namespace Soenneker.Python.Util.Tests;
 
 public sealed class PythonInstallationTests
 {
+    private static readonly IDirectoryUtil _directories = new Soenneker.Utils.Directory.DirectoryUtil(new PathUtil(), NullLogger<Soenneker.Utils.Directory.DirectoryUtil>.Instance);
+
     [Test]
     public async Task LinuxInstallationCanBeRediscoveredAndCreateVenvWithPip(CancellationToken cancellationToken)
     {
@@ -39,7 +44,7 @@ public sealed class PythonInstallationTests
         }
         finally
         {
-            Directory.Delete(directory, recursive: true);
+            await _directories.Delete(directory);
         }
     }
 }

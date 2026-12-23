@@ -1,3 +1,6 @@
+using Soenneker.Utils.MemoryStream;
+using Microsoft.Extensions.Logging.Abstractions;
+using Soenneker.Utils.File.Abstract;
 using System;
 using System.IO;
 using System.Text.Json;
@@ -11,6 +14,8 @@ namespace Soenneker.Python.Util.Tests;
 
 public sealed class PythonExecutionTests
 {
+    private static readonly IFileUtil _files = new Soenneker.Utils.File.FileUtil(NullLogger<Soenneker.Utils.File.FileUtil>.Instance, new MemoryStreamUtil());
+
     private static ServiceProvider CreateProvider()
     {
         var services = new ServiceCollection();
@@ -108,9 +113,9 @@ public sealed class PythonExecutionTests
                 await Assert.That(error.Message).Contains("code 7");
                 await Assert.That(error.Message).Contains("expected failure");
             }
-            await Assert.That(File.Exists(await File.ReadAllTextAsync(marker, cancellationToken: cancellationToken))).IsFalse();
+            await Assert.That(await _files.Exists(await _files.Read(marker, cancellationToken: cancellationToken), cancellationToken)).IsFalse();
         }
-        finally { File.Delete(marker); }
+        finally { await _files.Delete(marker); }
     }
 
     [Test]
@@ -142,8 +147,8 @@ public sealed class PythonExecutionTests
                 throw new Exception("Expected a timeout.");
             }
             catch (TimeoutException) { }
-            await Assert.That(File.Exists(await File.ReadAllTextAsync(marker, cancellationToken: cancellationToken))).IsFalse();
+            await Assert.That(await _files.Exists(await _files.Read(marker, cancellationToken: cancellationToken), cancellationToken)).IsFalse();
         }
-        finally { File.Delete(marker); }
+        finally { await _files.Delete(marker); }
     }
 }
