@@ -51,10 +51,10 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="Soenneker.Utils.File.Download" Version="11.0.1972" />
-        <PackageReference Include="Soenneker.Utils.Directory" Version="11.0.1026" />
-        <PackageReference Include="Soenneker.Asyncs.Semaphores" Version="11.0.57" />
-        <PackageReference Include="Soenneker.Utils.Json" Version="11.0.2880" />
+        <PackageReference Include="Soenneker.Utils.File.Download" Version="11.0.1973" />
+        <PackageReference Include="Soenneker.Utils.Directory" Version="11.0.1027" />
+        <PackageReference Include="Soenneker.Asyncs.Semaphores" Version="11.0.58" />
+        <PackageReference Include="Soenneker.Utils.Json" Version="11.0.2881" />
         <PackageReference Include="Soenneker.Utils.Process" Version="11.0.1681" Condition="'$(UseLocalProcessUtil)' != 'true'" />
     </ItemGroup>
     <ItemGroup>
