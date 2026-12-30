@@ -55,7 +55,7 @@
         <PackageReference Include="Soenneker.Utils.Directory" Version="11.0.1029" />
         <PackageReference Include="Soenneker.Asyncs.Semaphores" Version="11.0.59" />
         <PackageReference Include="Soenneker.Utils.Json" Version="11.0.2884" />
-        <PackageReference Include="Soenneker.Utils.Process" Version="11.0.1684" Condition="'$(UseLocalProcessUtil)' != 'true'" />
+        <PackageReference Include="Soenneker.Utils.Process" Version="11.0.1686" Condition="'$(UseLocalProcessUtil)' != 'true'" />
     </ItemGroup>
     <ItemGroup>
     </ItemGroup>
